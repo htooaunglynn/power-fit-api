@@ -1,0 +1,1641 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+    provider = "prisma-client"
+    output   = "../generated/prisma"
+}
+
+datasource db {
+    provider = "postgresql"
+}
+
+// ============================================
+// ENUMS
+// ============================================
+
+enum UserRole {
+    ADMIN
+    TRAINER
+    MEMBER
+}
+
+enum SubscriptionStatus {
+    ACTIVE
+    EXPIRED
+    CANCELLED
+    PENDING
+}
+
+enum ClassLevel {
+    BEGINNER
+    INTERMEDIATE
+    ADVANCED
+    ALL_LEVELS
+}
+
+enum BookingStatus {
+    CONFIRMED
+    CANCELLED
+    COMPLETED
+    NO_SHOW
+    WAITLISTED
+}
+
+enum SessionStatus {
+    SCHEDULED
+    COMPLETED
+    CANCELLED
+    RESCHEDULED
+}
+
+enum AttendanceType {
+    GYM_VISIT
+    CLASS_ATTENDANCE
+}
+
+enum PaymentStatus {
+    PENDING
+    COMPLETED
+    FAILED
+    REFUNDED
+    CANCELLED
+}
+
+enum PaymentMethod {
+    CASH
+    CREDIT_CARD
+    DEBIT_CARD
+    BANK_TRANSFER
+    MOBILE_PAYMENT
+    OTHER
+}
+
+enum InvoiceStatus {
+    DRAFT
+    SENT
+    PAID
+    OVERDUE
+    CANCELLED
+}
+
+enum LeadStatus {
+    NEW
+    CONTACTED
+    QUALIFIED
+    CONVERTED
+    LOST
+}
+
+enum StaffRole {
+    MANAGER
+    RECEPTIONIST
+    MAINTENANCE
+    CLEANING
+    SECURITY
+}
+
+enum ShiftStatus {
+    SCHEDULED
+    IN_PROGRESS
+    COMPLETED
+    CANCELLED
+}
+
+enum LockerStatus {
+    AVAILABLE
+    OCCUPIED
+    MAINTENANCE
+    RESERVED
+}
+
+enum DocumentType {
+    WAIVER
+    AGREEMENT
+    CONTRACT
+    IDENTIFICATION
+    MEDICAL_FORM
+    OTHER
+}
+
+enum NotificationType {
+    EMAIL
+    SMS
+    PUSH
+    IN_APP
+}
+
+enum GuestPassStatus {
+    UNUSED
+    ACTIVE
+    USED
+    EXPIRED
+}
+
+enum AccessMethod {
+    BARCODE
+    RFID
+    BIOMETRIC
+    PIN
+    MANUAL
+}
+
+enum ProductCategory {
+    SUPPLEMENT
+    APPAREL
+    ACCESSORY
+    BEVERAGE
+    EQUIPMENT
+    OTHER
+}
+
+enum OrderStatus {
+    PENDING
+    PROCESSING
+    COMPLETED
+    CANCELLED
+    REFUNDED
+}
+
+enum MaintenanceStatus {
+    SCHEDULED
+    IN_PROGRESS
+    COMPLETED
+    CANCELLED
+}
+
+enum MaintenancePriority {
+    LOW
+    MEDIUM
+    HIGH
+    URGENT
+}
+
+// ============================================
+// USERS & AUTHENTICATION
+// ============================================
+
+model User {
+    id        String   @id @default(cuid())
+    email     String   @unique
+    password  String
+    firstName String   @map("first_name")
+    lastName  String   @map("last_name")
+    phone     String?  @unique @map("phone_number")
+    role      UserRole @default(MEMBER)
+    avatar    String?
+
+    // Relationships
+    member                  Member?
+    trainer                 Trainer?
+    staff                   Staff?
+    userSetting             UserSetting?
+    notificationPreferences NotificationPreference[]
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([email])
+    @@index([role])
+    @@map("users")
+}
+
+// ============================================
+// MEMBERSHIPS & PLANS
+// ============================================
+
+model MembershipPlan {
+    id          String  @id @default(cuid())
+    name        String
+    description String?
+    price       Float
+    duration    Int // in days
+
+    // Features
+    unlimitedClasses      Boolean @default(false) @map("unlimited_classes")
+    personalTrainingHours Float   @default(0) @map("personal_training_hours")
+    accessToEquipment     Boolean @default(true) @map("access_to_equipment")
+    accessToLocker        Boolean @default(false) @map("access_to_locker")
+    nutritionConsultation Boolean @default(false) @map("nutrition_consultation")
+
+    subscriptions Subscription[]
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([name])
+    @@map("membership_plans")
+}
+
+model Subscription {
+    id               String             @id @default(cuid())
+    memberId         String             @map("member_id")
+    membershipPlanId String             @map("membership_plan_id")
+    status           SubscriptionStatus @default(ACTIVE)
+    startDate        DateTime           @default(now()) @map("start_date")
+    endDate          DateTime           @map("end_date")
+    renewalDate      DateTime?          @map("renewal_date")
+    autoRenew        Boolean            @default(true) @map("auto_renew")
+
+    member         Member         @relation(fields: [memberId], references: [id], onDelete: Cascade)
+    membershipPlan MembershipPlan @relation(fields: [membershipPlanId], references: [id], onDelete: Cascade)
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([memberId])
+    @@index([membershipPlanId])
+    @@index([status])
+    @@map("subscriptions")
+}
+
+// ============================================
+// MEMBERS
+// ============================================
+
+model Member {
+    id     String @id @default(cuid())
+    userId String @unique @map("user_id")
+
+    // Personal Info
+    dateOfBirth      DateTime? @map("date_of_birth")
+    gender           String?
+    emergencyContact String?   @map("emergency_contact")
+
+    // Fitness Info
+    currentWeight Float? @map("current_weight")
+    targetWeight  Float? @map("target_weight")
+    height        Float?
+    bodyFat       Float? @map("body_fat")
+
+    // Core relationships
+    user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+    subscriptions   Subscription[]
+    classBookings   ClassBooking[]
+    trainerSessions TrainerSession[]
+    workoutPlans    WorkoutPlan[]
+    progress        UserProgress[]
+    attendance      Attendance[]
+
+    // Payment & Billing
+    payments Payment[]
+    invoices Invoice[]
+
+    // Access Control
+    memberAccess MemberAccess?
+    guestPasses  GuestPass[]
+
+    // Documents
+    documents Document[]
+    waivers   MemberWaiver[]
+
+    // Facility
+    lockerAssignments LockerAssignment[]
+
+    // Inventory & POS
+    orders Order[]
+
+    // CRM & Loyalty
+    loyaltyPoints LoyaltyPoints?
+
+    // Nutrition
+    nutritionPlans NutritionPlan[]
+    mealLogs       MealLog[]
+
+    // Online Services
+    virtualClassRegistrations VirtualClassRegistration[]
+
+    // Waitlist
+    waitlistEntries ClassWaitlist[]
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([userId])
+    @@map("members")
+}
+
+// ============================================
+// TRAINERS
+// ============================================
+
+model Trainer {
+    id     String @id @default(cuid())
+    userId String @unique @map("user_id")
+
+    specialization String
+    certification  String?
+    experience     Int
+    bio            String?
+    hourlyRate     Float   @map("hourly_rate")
+    availability   String?
+
+    user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+    classSchedules ClassSchedule[]
+    sessions       TrainerSession[]
+    workoutPlans   WorkoutPlan[]
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([userId])
+    @@index([specialization])
+    @@map("trainers")
+}
+
+// ============================================
+// CLASSES
+// ============================================
+
+model Class {
+    id          String     @id @default(cuid())
+    name        String
+    description String?
+    category    String
+    level       ClassLevel @default(ALL_LEVELS)
+    duration    Int
+    maxCapacity Int        @map("max_capacity")
+
+    schedules ClassSchedule[]
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([category])
+    @@index([level])
+    @@map("classes")
+}
+
+model ClassSchedule {
+    id        String @id @default(cuid())
+    classId   String @map("class_id")
+    trainerId String @map("trainer_id")
+
+    startTime  DateTime @map("start_time")
+    endTime    DateTime @map("end_time")
+    daysOfWeek String   @map("days_of_week")
+    isActive   Boolean  @default(true) @map("is_active")
+
+    class    Class           @relation(fields: [classId], references: [id], onDelete: Cascade)
+    trainer  Trainer         @relation(fields: [trainerId], references: [id])
+    bookings ClassBooking[]
+    waitlist ClassWaitlist[]
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([classId])
+    @@index([trainerId])
+    @@index([startTime])
+    @@map("class_schedules")
+}
+
+model ClassBooking {
+    id              String        @id @default(cuid())
+    memberId        String        @map("member_id")
+    classScheduleId String        @map("class_schedule_id")
+    status          BookingStatus @default(CONFIRMED)
+    checkedInAt     DateTime?     @map("checked_in_at")
+
+    member        Member        @relation(fields: [memberId], references: [id], onDelete: Cascade)
+    classSchedule ClassSchedule @relation(fields: [classScheduleId], references: [id], onDelete: Cascade)
+
+    bookedAt  DateTime @default(now()) @map("booked_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@unique([memberId, classScheduleId])
+    @@index([memberId])
+    @@index([classScheduleId])
+    @@index([status])
+    @@map("class_bookings")
+}
+
+model ClassWaitlist {
+    id              String @id @default(cuid())
+    memberId        String @map("member_id")
+    classScheduleId String @map("class_schedule_id")
+
+    position   Int
+    status     String    @default("waiting")
+    notifiedAt DateTime? @map("notified_at")
+    expiresAt  DateTime? @map("expires_at")
+
+    member        Member        @relation(fields: [memberId], references: [id], onDelete: Cascade)
+    classSchedule ClassSchedule @relation(fields: [classScheduleId], references: [id], onDelete: Cascade)
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@unique([memberId, classScheduleId])
+    @@index([classScheduleId])
+    @@index([status])
+    @@map("class_waitlist")
+}
+
+// ============================================
+// PERSONAL TRAINING SESSIONS
+// ============================================
+
+model TrainerSession {
+    id        String        @id @default(cuid())
+    memberId  String        @map("member_id")
+    trainerId String        @map("trainer_id")
+    status    SessionStatus @default(SCHEDULED)
+
+    title       String
+    description String?
+    sessionDate DateTime @map("session_date")
+    duration    Int
+    notes       String?
+    rate        Float
+
+    member  Member  @relation(fields: [memberId], references: [id], onDelete: Cascade)
+    trainer Trainer @relation(fields: [trainerId], references: [id])
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([memberId])
+    @@index([trainerId])
+    @@index([status])
+    @@index([sessionDate])
+    @@map("trainer_sessions")
+}
+
+// ============================================
+// WORKOUT PLANS
+// ============================================
+
+model WorkoutPlan {
+    id        String @id @default(cuid())
+    memberId  String @map("member_id")
+    trainerId String @map("trainer_id")
+
+    name          String
+    description   String?
+    goal          String
+    startDate     DateTime @default(now()) @map("start_date")
+    endDate       DateTime @map("end_date")
+    isActive      Boolean  @default(true) @map("is_active")
+    exercises     String
+    nutritionTips String?  @map("nutrition_tips")
+
+    member  Member  @relation(fields: [memberId], references: [id], onDelete: Cascade)
+    trainer Trainer @relation(fields: [trainerId], references: [id])
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([memberId])
+    @@index([trainerId])
+    @@index([isActive])
+    @@map("workout_plans")
+}
+
+// ============================================
+// PROGRESS TRACKING
+// ============================================
+
+model UserProgress {
+    id       String @id @default(cuid())
+    memberId String @map("member_id")
+
+    weight          Float?  @map("weight")
+    bodyFat         Float?  @map("body_fat")
+    muscleMass      Float?  @map("muscle_mass")
+    bmi             Float?
+    benchPress      Float?  @map("bench_press")
+    squat           Float?
+    deadlift        Float?  @map("dead_lift")
+    cardioEndurance String? @map("cardio_endurance")
+
+    recordedAt DateTime @default(now()) @map("recorded_at")
+
+    member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+    @@index([memberId])
+    @@index([recordedAt])
+    @@map("user_progress")
+}
+
+// ============================================
+// ATTENDANCE (GENERAL GYM ACCESS)
+// ============================================
+
+model Attendance {
+    id           String         @id @default(cuid())
+    memberId     String         @map("member_id")
+    checkInTime  DateTime       @default(now()) @map("check_in_time")
+    checkOutTime DateTime?      @map("check_out_time")
+    type         AttendanceType @default(GYM_VISIT)
+
+    member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([memberId])
+    @@index([checkInTime])
+    @@map("attendance")
+}
+
+// ============================================
+// EQUIPMENT
+// ============================================
+
+model Equipment {
+    id          String  @id @default(cuid())
+    name        String
+    category    String
+    description String?
+    quantity    Int     @default(1)
+
+    lastMaintenanceDate DateTime? @map("last_maintenance_date")
+    nextMaintenanceDate DateTime? @map("next_maintenance_date")
+    maintenanceInterval Int?      @map("maintenance_interval")
+    isActive            Boolean   @default(true)
+
+    maintenanceLogs MaintenanceLog[]
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([category])
+    @@index([isActive])
+    @@map("equipments")
+}
+
+// ============================================
+// PAYMENT & BILLING
+// ============================================
+
+model Payment {
+    id              String        @id @default(cuid())
+    memberId        String        @map("member_id")
+    invoiceId       String?       @map("invoice_id")
+    amount          Float
+    paymentMethod   PaymentMethod @map("payment_method")
+    status          PaymentStatus @default(PENDING)
+    transactionRef  String?       @unique @map("transaction_ref")
+    description     String?
+    paidAt          DateTime?     @map("paid_at")
+    gatewayId       String?       @map("gateway_id")
+    gatewayResponse String?       @map("gateway_response")
+
+    member  Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+    invoice Invoice? @relation(fields: [invoiceId], references: [id])
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([memberId])
+    @@index([status])
+    @@index([paidAt])
+    @@map("payments")
+}
+
+model Invoice {
+    id            String        @id @default(cuid())
+    memberId      String        @map("member_id")
+    invoiceNumber String        @unique @map("invoice_number")
+    status        InvoiceStatus @default(DRAFT)
+    subtotal      Float
+    tax           Float         @default(0)
+    discount      Float         @default(0)
+    total         Float
+    dueDate       DateTime      @map("due_date")
+    paidAt        DateTime?     @map("paid_at")
+    notes         String?
+
+    member   Member        @relation(fields: [memberId], references: [id], onDelete: Cascade)
+    items    InvoiceItem[]
+    payments Payment[]
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([memberId])
+    @@index([status])
+    @@index([dueDate])
+    @@map("invoices")
+}
+
+model InvoiceItem {
+    id          String  @id @default(cuid())
+    invoiceId   String  @map("invoice_id")
+    description String
+    quantity    Int     @default(1)
+    unitPrice   Float   @map("unit_price")
+    total       Float
+    itemType    String  @map("item_type")
+    itemId      String? @map("item_id")
+
+    invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+    @@index([invoiceId])
+    @@map("invoice_items")
+}
+
+model Discount {
+    id          String   @id @default(cuid())
+    code        String   @unique
+    name        String
+    description String?
+    type        String
+    value       Float
+    minPurchase Float?   @map("min_purchase")
+    maxUses     Int?     @map("max_uses")
+    usedCount   Int      @default(0) @map("used_count")
+    validFrom   DateTime @map("valid_from")
+    validUntil  DateTime @map("valid_until")
+    isActive    Boolean  @default(true) @map("is_active")
+
+    applicablePlans String? @map("applicable_plans")
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([code])
+    @@index([isActive])
+    @@map("discounts")
+}
+
+model PaymentReminder {
+    id        String   @id @default(cuid())
+    memberId  String   @map("member_id")
+    invoiceId String   @map("invoice_id")
+    sentAt    DateTime @default(now()) @map("sent_at")
+    channel   String
+    status    String   @default("sent")
+
+    @@index([memberId])
+    @@index([invoiceId])
+    @@map("payment_reminders")
+}
+
+// ============================================
+// STAFF MANAGEMENT
+// ============================================
+
+model Staff {
+    id        String    @id @default(cuid())
+    userId    String    @unique @map("user_id")
+    staffRole StaffRole @map("staff_role")
+
+    employeeId       String   @unique @map("employee_id")
+    hireDate         DateTime @map("hire_date")
+    department       String?
+    position         String
+    salary           Float?
+    salaryType       String?  @map("salary_type")
+    emergencyContact String?  @map("emergency_contact")
+    address          String?
+
+    user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+    shifts  StaffShift[]
+    payroll Payroll[]
+    reviews StaffReview[]
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([staffRole])
+    @@index([department])
+    @@map("staff")
+}
+
+model StaffShift {
+    id      String      @id @default(cuid())
+    staffId String      @map("staff_id")
+    status  ShiftStatus @default(SCHEDULED)
+
+    scheduledStart DateTime  @map("scheduled_start")
+    scheduledEnd   DateTime  @map("scheduled_end")
+    actualStart    DateTime? @map("actual_start")
+    actualEnd      DateTime? @map("actual_end")
+    breakMinutes   Int       @default(0) @map("break_minutes")
+    notes          String?
+
+    staff Staff @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([staffId])
+    @@index([scheduledStart])
+    @@index([status])
+    @@map("staff_shifts")
+}
+
+model Payroll {
+    id          String   @id @default(cuid())
+    staffId     String   @map("staff_id")
+    periodStart DateTime @map("period_start")
+    periodEnd   DateTime @map("period_end")
+
+    basePay    Float     @map("base_pay")
+    overtime   Float     @default(0)
+    bonus      Float     @default(0)
+    deductions Float     @default(0)
+    netPay     Float     @map("net_pay")
+    status     String    @default("pending")
+    paidAt     DateTime? @map("paid_at")
+    notes      String?
+
+    staff Staff @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([staffId])
+    @@index([periodStart])
+    @@index([status])
+    @@map("payroll")
+}
+
+model StaffReview {
+    id         String @id @default(cuid())
+    staffId    String @map("staff_id")
+    reviewerId String @map("reviewer_id")
+
+    reviewDate   DateTime @map("review_date")
+    rating       Int
+    feedback     String?
+    goals        String?
+    strengths    String?
+    improvements String?
+
+    staff Staff @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+    createdAt DateTime @default(now()) @map("created_at")
+
+    @@index([staffId])
+    @@index([reviewDate])
+    @@map("staff_reviews")
+}
+
+// ============================================
+// CRM & MARKETING
+// ============================================
+
+model Lead {
+    id        String     @id @default(cuid())
+    firstName String     @map("first_name")
+    lastName  String     @map("last_name")
+    email     String     @unique
+    phone     String?
+    status    LeadStatus @default(NEW)
+
+    source            String?
+    interestedPlan    String?   @map("interested_plan")
+    notes             String?
+    assignedToUserId  String?   @map("assigned_to_user_id")
+    convertedMemberId String?   @unique @map("converted_member_id")
+    convertedAt       DateTime? @map("converted_at")
+
+    followUps LeadFollowUp[]
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([status])
+    @@index([source])
+    @@index([email])
+    @@map("leads")
+}
+
+model LeadFollowUp {
+    id     String @id @default(cuid())
+    leadId String @map("lead_id")
+    userId String @map("user_id")
+
+    type        String
+    notes       String?
+    outcome     String?
+    nextAction  String?   @map("next_action")
+    scheduledAt DateTime? @map("scheduled_at")
+
+    lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+    createdAt DateTime @default(now()) @map("created_at")
+
+    @@index([leadId])
+    @@index([scheduledAt])
+    @@map("lead_follow_ups")
+}
+
+model Campaign {
+    id          String  @id @default(cuid())
+    name        String
+    description String?
+    type        String
+
+    targetAudience String?   @map("target_audience")
+    content        String
+    subject        String?
+    status         String    @default("draft")
+    scheduledAt    DateTime? @map("scheduled_at")
+    sentAt         DateTime? @map("sent_at")
+
+    recipientCount Int @default(0) @map("recipient_count")
+    openCount      Int @default(0) @map("open_count")
+    clickCount     Int @default(0) @map("click_count")
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([status])
+    @@index([type])
+    @@map("campaigns")
+}
+
+model Referral {
+    id            String  @id @default(cuid())
+    referrerId    String  @map("referrer_id")
+    referredId    String? @map("referred_id")
+    referredEmail String  @map("referred_email")
+    referredName  String  @map("referred_name")
+
+    status      String    @default("pending")
+    rewardType  String?   @map("reward_type")
+    rewardValue Float?    @map("reward_value")
+    rewardedAt  DateTime? @map("rewarded_at")
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([referrerId])
+    @@index([status])
+    @@map("referrals")
+}
+
+model Promotion {
+    id          String  @id @default(cuid())
+    name        String
+    description String?
+    type        String
+
+    discountType  String? @map("discount_type")
+    discountValue Float?  @map("discount_value")
+    applicableTo  String? @map("applicable_to")
+    terms         String?
+
+    validFrom  DateTime @map("valid_from")
+    validUntil DateTime @map("valid_until")
+    isActive   Boolean  @default(true) @map("is_active")
+    usageLimit Int?     @map("usage_limit")
+    usedCount  Int      @default(0) @map("used_count")
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([isActive])
+    @@index([type])
+    @@map("promotions")
+}
+
+model LoyaltyPoints {
+    id       String @id @default(cuid())
+    memberId String @unique @map("member_id")
+
+    balance       Int    @default(0)
+    totalEarned   Int    @default(0) @map("total_earned")
+    totalRedeemed Int    @default(0) @map("total_redeemed")
+    tierLevel     String @default("bronze") @map("tier_level")
+
+    transactions LoyaltyTransaction[]
+    member       Member               @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@map("loyalty_points")
+}
+
+model LoyaltyTransaction {
+    id              String @id @default(cuid())
+    loyaltyPointsId String @map("loyalty_points_id")
+
+    type        String
+    points      Int
+    description String?
+    referenceId String? @map("reference_id")
+
+    loyaltyPoints LoyaltyPoints @relation(fields: [loyaltyPointsId], references: [id], onDelete: Cascade)
+
+    createdAt DateTime @default(now()) @map("created_at")
+
+    @@index([loyaltyPointsId])
+    @@index([type])
+    @@map("loyalty_transactions")
+}
+
+// ============================================
+// ACCESS CONTROL
+// ============================================
+
+model MemberAccess {
+    id       String @id @default(cuid())
+    memberId String @unique @map("member_id")
+
+    accessCardId  String?   @unique @map("access_card_id")
+    barcode       String?   @unique
+    rfidTag       String?   @unique @map("rfid_tag")
+    pin           String?
+    biometricData String?   @map("biometric_data")
+    isActive      Boolean   @default(true) @map("is_active")
+    lastAccessAt  DateTime? @map("last_access_at")
+
+    member     Member      @relation(fields: [memberId], references: [id], onDelete: Cascade)
+    accessLogs AccessLog[]
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@map("member_access")
+}
+
+model AccessLog {
+    id             String       @id @default(cuid())
+    memberAccessId String       @map("member_access_id")
+    accessMethod   AccessMethod @map("access_method")
+    direction      String
+    accessPoint    String       @map("access_point")
+    granted        Boolean      @default(true)
+    denialReason   String?      @map("denial_reason")
+
+    memberAccess MemberAccess @relation(fields: [memberAccessId], references: [id], onDelete: Cascade)
+
+    createdAt DateTime @default(now()) @map("created_at")
+
+    @@index([memberAccessId])
+    @@index([createdAt])
+    @@index([accessPoint])
+    @@map("access_logs")
+}
+
+model GuestPass {
+    id       String @id @default(cuid())
+    memberId String @map("member_id")
+
+    guestName  String          @map("guest_name")
+    guestEmail String?         @map("guest_email")
+    guestPhone String?         @map("guest_phone")
+    status     GuestPassStatus @default(UNUSED)
+    passCode   String          @unique @map("pass_code")
+    validFrom  DateTime        @map("valid_from")
+    validUntil DateTime        @map("valid_until")
+    usedAt     DateTime?       @map("used_at")
+
+    allowedVisits Int @default(1) @map("allowed_visits")
+    usedVisits    Int @default(0) @map("used_visits")
+
+    member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([memberId])
+    @@index([status])
+    @@index([passCode])
+    @@map("guest_passes")
+}
+
+model FreeTrial {
+    id        String  @id @default(cuid())
+    firstName String  @map("first_name")
+    lastName  String  @map("last_name")
+    email     String  @unique
+    phone     String?
+
+    trialPlanId       String    @map("trial_plan_id")
+    startDate         DateTime  @map("start_date")
+    endDate           DateTime  @map("end_date")
+    status            String    @default("active")
+    convertedMemberId String?   @unique @map("converted_member_id")
+    convertedAt       DateTime? @map("converted_at")
+    accessCode        String    @unique @map("access_code")
+    usedVisits        Int       @default(0) @map("used_visits")
+    allowedVisits     Int       @default(3) @map("allowed_visits")
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([email])
+    @@index([status])
+    @@map("free_trials")
+}
+
+// ============================================
+// FACILITY MANAGEMENT
+// ============================================
+
+model Locker {
+    id          String       @id @default(cuid())
+    number      String       @unique
+    size        String
+    location    String
+    status      LockerStatus @default(AVAILABLE)
+    monthlyRate Float        @map("monthly_rate")
+
+    currentAssignment LockerAssignment?  @relation("CurrentLocker")
+    assignments       LockerAssignment[] @relation("LockerHistory")
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([status])
+    @@index([location])
+    @@map("lockers")
+}
+
+model LockerAssignment {
+    id       String @id @default(cuid())
+    lockerId String @map("locker_id")
+    memberId String @map("member_id")
+
+    startDate       DateTime  @map("start_date")
+    endDate         DateTime? @map("end_date")
+    isActive        Boolean   @default(true) @map("is_active")
+    currentLockerId String?   @unique @map("current_locker_id")
+
+    locker        Locker  @relation("LockerHistory", fields: [lockerId], references: [id])
+    currentLocker Locker? @relation("CurrentLocker", fields: [currentLockerId], references: [id])
+    member        Member  @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([memberId])
+    @@index([isActive])
+    @@map("locker_assignments")
+}
+
+model Amenity {
+    id          String  @id @default(cuid())
+    name        String
+    description String?
+    category    String
+
+    isIncludedDefault Boolean @default(false) @map("is_included_default")
+    additionalFee     Float?  @map("additional_fee")
+    isActive          Boolean @default(true) @map("is_active")
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([category])
+    @@map("amenities")
+}
+
+model MaintenanceLog {
+    id           String  @id @default(cuid())
+    equipmentId  String? @map("equipment_id")
+    facilityArea String? @map("facility_area")
+
+    title       String
+    description String
+    priority    MaintenancePriority @default(MEDIUM)
+    status      MaintenanceStatus   @default(SCHEDULED)
+
+    reportedBy    String    @map("reported_by")
+    assignedTo    String?   @map("assigned_to")
+    scheduledDate DateTime? @map("scheduled_date")
+    completedDate DateTime? @map("completed_date")
+    cost          Float?
+    notes         String?
+
+    equipment Equipment? @relation(fields: [equipmentId], references: [id])
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([equipmentId])
+    @@index([status])
+    @@index([priority])
+    @@map("maintenance_logs")
+}
+
+// ============================================
+// INVENTORY & POS
+// ============================================
+
+model Product {
+    id          String          @id @default(cuid())
+    sku         String          @unique
+    name        String
+    description String?
+    category    ProductCategory
+
+    price     Float
+    costPrice Float @map("cost_price")
+
+    stockQuantity     Int     @default(0) @map("stock_quantity")
+    lowStockThreshold Int     @default(10) @map("low_stock_threshold")
+    trackInventory    Boolean @default(true) @map("track_inventory")
+    imageUrl          String? @map("image_url")
+    isActive          Boolean @default(true) @map("is_active")
+
+    orderItems     OrderItem[]
+    stockMovements StockMovement[]
+    supplier       Supplier?       @relation(fields: [supplierId], references: [id])
+    supplierId     String?         @map("supplier_id")
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([category])
+    @@index([sku])
+    @@index([isActive])
+    @@map("products")
+}
+
+model Supplier {
+    id          String  @id @default(cuid())
+    name        String
+    email       String?
+    phone       String?
+    address     String?
+    contactName String? @map("contact_name")
+    notes       String?
+    isActive    Boolean @default(true) @map("is_active")
+
+    products       Product[]
+    purchaseOrders PurchaseOrder[]
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([name])
+    @@map("suppliers")
+}
+
+model StockMovement {
+    id        String @id @default(cuid())
+    productId String @map("product_id")
+
+    type        String
+    quantity    Int
+    previousQty Int     @map("previous_qty")
+    newQty      Int     @map("new_qty")
+    referenceId String? @map("reference_id")
+    notes       String?
+
+    product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+    createdAt DateTime @default(now()) @map("created_at")
+
+    @@index([productId])
+    @@index([type])
+    @@map("stock_movements")
+}
+
+model Order {
+    id       String @id @default(cuid())
+    memberId String @map("member_id")
+
+    orderNumber   String         @unique @map("order_number")
+    status        OrderStatus    @default(PENDING)
+    subtotal      Float
+    tax           Float          @default(0)
+    discount      Float          @default(0)
+    total         Float
+    paymentMethod PaymentMethod? @map("payment_method")
+    paidAt        DateTime?      @map("paid_at")
+    notes         String?
+
+    member Member      @relation(fields: [memberId], references: [id])
+    items  OrderItem[]
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([memberId])
+    @@index([status])
+    @@index([orderNumber])
+    @@map("orders")
+}
+
+model OrderItem {
+    id        String @id @default(cuid())
+    orderId   String @map("order_id")
+    productId String @map("product_id")
+
+    quantity  Int
+    unitPrice Float @map("unit_price")
+    total     Float
+
+    order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+    product Product @relation(fields: [productId], references: [id])
+
+    @@index([orderId])
+    @@index([productId])
+    @@map("order_items")
+}
+
+model PurchaseOrder {
+    id         String @id @default(cuid())
+    supplierId String @map("supplier_id")
+
+    poNumber     String    @unique @map("po_number")
+    status       String    @default("draft")
+    orderDate    DateTime  @map("order_date")
+    expectedDate DateTime? @map("expected_date")
+    receivedDate DateTime? @map("received_date")
+
+    subtotal Float
+    tax      Float   @default(0)
+    total    Float
+    notes    String?
+
+    supplier Supplier            @relation(fields: [supplierId], references: [id])
+    items    PurchaseOrderItem[]
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([supplierId])
+    @@index([status])
+    @@map("purchase_orders")
+}
+
+model PurchaseOrderItem {
+    id              String @id @default(cuid())
+    purchaseOrderId String @map("purchase_order_id")
+
+    productName String @map("product_name")
+    productSku  String @map("product_sku")
+    quantity    Int
+    unitCost    Float  @map("unit_cost")
+    total       Float
+    receivedQty Int    @default(0) @map("received_qty")
+
+    purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+
+    @@index([purchaseOrderId])
+    @@map("purchase_order_items")
+}
+
+// ============================================
+// DOCUMENT MANAGEMENT
+// ============================================
+
+model Document {
+    id       String @id @default(cuid())
+    memberId String @map("member_id")
+
+    type        DocumentType
+    name        String
+    description String?
+    fileUrl     String       @map("file_url")
+    fileSize    Int          @map("file_size")
+    mimeType    String       @map("mime_type")
+
+    requiresSignature Boolean   @default(false) @map("requires_signature")
+    signedAt          DateTime? @map("signed_at")
+    signatureUrl      String?   @map("signature_url")
+    expiresAt         DateTime? @map("expires_at")
+    isActive          Boolean   @default(true) @map("is_active")
+
+    member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([memberId])
+    @@index([type])
+    @@index([expiresAt])
+    @@map("documents")
+}
+
+model WaiverTemplate {
+    id          String  @id @default(cuid())
+    name        String
+    description String?
+    content     String
+    version     Int     @default(1)
+    isActive    Boolean @default(true) @map("is_active")
+    isRequired  Boolean @default(true) @map("is_required")
+
+    waivers MemberWaiver[]
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([isActive])
+    @@map("waiver_templates")
+}
+
+model MemberWaiver {
+    id               String @id @default(cuid())
+    memberId         String @map("member_id")
+    waiverTemplateId String @map("waiver_template_id")
+
+    signedAt      DateTime @default(now()) @map("signed_at")
+    signatureData String?  @map("signature_data")
+    ipAddress     String?  @map("ip_address")
+    userAgent     String?  @map("user_agent")
+    version       Int
+
+    member         Member         @relation(fields: [memberId], references: [id], onDelete: Cascade)
+    waiverTemplate WaiverTemplate @relation(fields: [waiverTemplateId], references: [id])
+
+    @@unique([memberId, waiverTemplateId])
+    @@index([memberId])
+    @@map("member_waivers")
+}
+
+// ============================================
+// ONLINE SERVICES
+// ============================================
+
+model VirtualClass {
+    id        String @id @default(cuid())
+    classId   String @map("class_id")
+    trainerId String @map("trainer_id")
+
+    title           String
+    description     String?
+    streamUrl       String? @map("stream_url")
+    meetingId       String? @map("meeting_id")
+    meetingPassword String? @map("meeting_password")
+    platform        String
+
+    scheduledAt     DateTime @map("scheduled_at")
+    duration        Int
+    isRecorded      Boolean  @default(false) @map("is_recorded")
+    recordingUrl    String?  @map("recording_url")
+    maxParticipants Int      @default(100) @map("max_participants")
+    isActive        Boolean  @default(true) @map("is_active")
+
+    registrations VirtualClassRegistration[]
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([classId])
+    @@index([trainerId])
+    @@index([scheduledAt])
+    @@map("virtual_classes")
+}
+
+model VirtualClassRegistration {
+    id             String @id @default(cuid())
+    virtualClassId String @map("virtual_class_id")
+    memberId       String @map("member_id")
+
+    joinedAt DateTime? @map("joined_at")
+    leftAt   DateTime? @map("left_at")
+    attended Boolean   @default(false)
+
+    virtualClass VirtualClass @relation(fields: [virtualClassId], references: [id], onDelete: Cascade)
+    member       Member       @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+    createdAt DateTime @default(now()) @map("created_at")
+
+    @@unique([virtualClassId, memberId])
+    @@index([virtualClassId])
+    @@index([memberId])
+    @@map("virtual_class_registrations")
+}
+
+model VideoLibrary {
+    id          String  @id @default(cuid())
+    title       String
+    description String?
+    category    String
+
+    videoUrl     String  @map("video_url")
+    thumbnailUrl String? @map("thumbnail_url")
+    duration     Int
+
+    trainerId  String? @map("trainer_id")
+    difficulty String
+    viewCount  Int     @default(0) @map("view_count")
+    isPublic   Boolean @default(true) @map("is_public")
+    isPremium  Boolean @default(false) @map("is_premium")
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([category])
+    @@index([difficulty])
+    @@index([isPremium])
+    @@map("video_library")
+}
+
+// ============================================
+// NUTRITION & DIET
+// ============================================
+
+model NutritionPlan {
+    id        String  @id @default(cuid())
+    memberId  String  @map("member_id")
+    trainerId String? @map("trainer_id")
+
+    name        String
+    description String?
+    goal        String
+
+    dailyCalories Int? @map("daily_calories")
+    proteinGrams  Int? @map("protein_grams")
+    carbsGrams    Int? @map("carbs_grams")
+    fatGrams      Int? @map("fat_grams")
+
+    mealPlan     String?   @map("meal_plan")
+    guidelines   String?
+    restrictions String?
+    startDate    DateTime  @map("start_date")
+    endDate      DateTime? @map("end_date")
+    isActive     Boolean   @default(true) @map("is_active")
+
+    member Member    @relation(fields: [memberId], references: [id], onDelete: Cascade)
+    meals  MealLog[]
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([memberId])
+    @@index([isActive])
+    @@map("nutrition_plans")
+}
+
+model MealLog {
+    id              String  @id @default(cuid())
+    memberId        String  @map("member_id")
+    nutritionPlanId String? @map("nutrition_plan_id")
+
+    mealType    String
+    logDate     DateTime @map("log_date")
+    description String?
+    foods       String?
+    calories    Int?
+    protein     Int?
+    carbs       Int?
+    fat         Int?
+    notes       String?
+
+    member        Member         @relation(fields: [memberId], references: [id], onDelete: Cascade)
+    nutritionPlan NutritionPlan? @relation(fields: [nutritionPlanId], references: [id])
+
+    createdAt DateTime @default(now()) @map("created_at")
+
+    @@index([memberId])
+    @@index([logDate])
+    @@map("meal_logs")
+}
+
+// ============================================
+// NOTIFICATIONS
+// ============================================
+
+enum NotificationCategory {
+    BILLING
+    MARKETING
+    CLASS_REMINDER
+    PT_SESSION
+    ACCOUNT_ACTIVITY
+    ANNOUNCEMENT
+    WORKOUT_PROGRESS
+    ATTENDANCE
+}
+
+model NotificationPreference {
+    id     String @id @default(cuid())
+    userId String @map("user_id")
+
+    category     NotificationCategory
+    emailEnabled Boolean              @default(true) @map("email_enabled")
+    smsEnabled   Boolean              @default(false) @map("sms_enabled")
+    pushEnabled  Boolean              @default(true) @map("push_enabled")
+    inAppEnabled Boolean              @default(true) @map("in_app_enabled")
+
+    user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@unique([userId, category])
+    @@map("notification_preferences")
+}
+
+model NotificationTemplate {
+    id       String               @id @default(cuid())
+    name     String               @unique
+    type     NotificationType // Default channel for this template
+    category NotificationCategory @default(ANNOUNCEMENT)
+    subject  String?
+    body     String // Template with placeholders
+
+    isActive Boolean @default(true) @map("is_active")
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([type])
+    @@index([category])
+    @@map("notification_templates")
+}
+
+model NotificationLog {
+    id       String               @id @default(cuid())
+    userId   String               @map("user_id")
+    type     NotificationType // Channel used
+    category NotificationCategory @default(ANNOUNCEMENT)
+    subject  String?
+    content  String
+
+    status     String    @default("pending")
+    sentAt     DateTime? @map("sent_at")
+    readAt     DateTime? @map("read_at")
+    failReason String?   @map("fail_reason")
+    metadata   String?
+
+    createdAt DateTime @default(now()) @map("created_at")
+
+    @@index([userId])
+    @@index([type])
+    @@index([category])
+    @@index([status])
+    @@index([sentAt])
+    @@map("notification_logs")
+}
+
+model PushSubscription {
+    id     String @id @default(cuid())
+    userId String @map("user_id")
+
+    endpoint   String  @unique
+    p256dh     String
+    auth       String
+    deviceType String? @map("device_type")
+    deviceName String? @map("device_name")
+    isActive   Boolean @default(true) @map("is_active")
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@index([userId])
+    @@index([isActive])
+    @@map("push_subscriptions")
+}
+
+// ============================================
+// GYM SETTINGS
+// ============================================
+
+model GymSetting {
+    id             String @id @default(cuid())
+    name           String @unique @map("gym_name")
+    tagLine        String @map("tag_line")
+    address        String
+    phone          String @unique
+    email          String @unique
+    logo           String
+    description    String
+    favicon        String
+    primaryColor   String @map("primary_color")
+    secondaryColor String @map("secondary_color")
+
+    emailNotification          Boolean @default(true) @map("email_notification")
+    smsNotification            Boolean @default(true) @map("sms_notification")
+    newMemberNotification      Boolean @default(true) @map("new_member_notification")
+    newTrainerNotification     Boolean @default(true) @map("new_trainer_notification")
+    newMembershipNotification  Boolean @default(true) @map("new_membership_notification")
+    newPaymentNotification     Boolean @default(true) @map("new_payment_notification")
+    newSessionNotification     Boolean @default(true) @map("new_session_notification")
+    newWorkoutPlanNotification Boolean @default(true) @map("new_workout_plan_notification")
+    newProgressNotification    Boolean @default(true) @map("new_progress_notification")
+    newAttendanceNotification  Boolean @default(true) @map("new_attendance_notification")
+    newEquipmentNotification   Boolean @default(true) @map("new_equipment_notification")
+    newGymSettingNotification  Boolean @default(true) @map("new_gym_setting_notification")
+    newUserSettingNotification Boolean @default(true) @map("new_user_setting_notification")
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@map("gym_settings")
+}
+
+// ============================================
+// USER SETTINGS
+// ============================================
+
+model UserSetting {
+    id String @id @default(cuid())
+
+    userId       String  @unique @map("user_id")
+    language     String  @default("en")
+    theme        String  @default("system")
+    notification Boolean @default(true)
+
+    user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    createdAt DateTime @default(now()) @map("created_at")
+    updatedAt DateTime @updatedAt @map("updated_at")
+
+    @@map("user_settings")
+}
